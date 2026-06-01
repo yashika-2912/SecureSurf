@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ZeroPhish</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <main class="popup">
+      <header class="topbar">
+        <div class="brand-mark">Z</div>
+        <strong>ZeroPhish</strong>
+        <button id="refresh" title="Rescan current tab">↻</button>
+      </header>
+
+      <section id="state" class="result loading">
+        <div class="shield">...</div>
+        <h1>Scanning URL</h1>
+        <p>Checking the current tab against the ZeroPhish ML engine.</p>
+      </section>
+
+      <section class="details">
+        <div>
+          <span>Confidence</span>
+          <strong id="confidence">--</strong>
+        </div>
+        <div>
+          <span>Current URL</span>
+          <strong id="url">Detecting...</strong>
+        </div>
+      </section>
+
+      <section>
+        <h2>Detection Reason</h2>
+        <ul id="reasons"></ul>
+      </section>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+.venv-fixed/
+venv/
+.env
+.DS_Store
+ml/models/*.joblib
+node_modules/
+dashboard/dist/
+dashboard/.vite/
+*.log
