@@ -85,6 +85,7 @@ function App() {
   const [page, setPage] = useState(1);
   const [liveScans, setLiveScans] = useState([]);
   const [summary, setSummary] = useState(null);
+  const [liveTrends, setLiveTrends] = useState([]);
   const [apiStatus, setApiStatus] = useState("connecting");
 
   useEffect(() => {
@@ -92,23 +93,26 @@ function App() {
 
     async function loadAnalytics() {
       try {
-        const [recentResponse, summaryResponse] = await Promise.all([
+        const [recentResponse, summaryResponse, trendsResponse] = await Promise.all([
           fetch(`${API_BASE_URL}/analytics/recent?limit=100`),
-          fetch(`${API_BASE_URL}/analytics/summary`)
+          fetch(`${API_BASE_URL}/analytics/summary`),
+          fetch(`${API_BASE_URL}/analytics/trends?days=7`)
         ]);
 
-        if (!recentResponse.ok || !summaryResponse.ok) {
+        if (!recentResponse.ok || !summaryResponse.ok || !trendsResponse.ok) {
           throw new Error("Analytics API is unavailable");
         }
 
-        const [recentData, summaryData] = await Promise.all([
+        const [recentData, summaryData, trendsData] = await Promise.all([
           recentResponse.json(),
-          summaryResponse.json()
+          summaryResponse.json(),
+          trendsResponse.json()
         ]);
 
         if (!active) return;
         setLiveScans(recentData.map(mapApiScan));
         setSummary(summaryData);
+        setLiveTrends(Array.isArray(trendsData.days) ? trendsData.days : []);
         setApiStatus("live");
       } catch {
         if (!active) return;
@@ -125,7 +129,8 @@ function App() {
     };
   }, []);
 
-  const scans = liveScans.length > 0 ? liveScans : mockScans;
+  const scans = apiStatus === "live" ? liveScans : mockScans;
+  const trends = apiStatus === "live" && liveTrends.length > 0 ? liveTrends : trendData;
 
   const filteredScans = useMemo(() => {
     return scans.filter((scan) => {
@@ -149,18 +154,25 @@ function App() {
   }, [page, totalPages]);
 
   const lineData = {
-    labels: trendData.map((item) => item.day),
+    labels: trends.map((item) => item.label || item.day),
     datasets: [
       {
         label: "Malicious",
-        data: trendData.map((item) => item.malicious),
+        data: trends.map((item) => item.malicious),
         borderColor: "#ef4444",
         backgroundColor: "#ef4444",
         tension: 0.35
       },
       {
+        label: "Suspicious",
+        data: trends.map((item) => item.suspicious || 0),
+        borderColor: "#f59e0b",
+        backgroundColor: "#f59e0b",
+        tension: 0.35
+      },
+      {
         label: "Safe",
-        data: trendData.map((item) => item.safe),
+        data: trends.map((item) => item.safe),
         borderColor: "#34d399",
         backgroundColor: "#34d399",
         tension: 0.35
@@ -274,6 +286,13 @@ function App() {
                   </tr>
                 </thead>
                 <tbody>
+                  {pageItems.length === 0 && (
+                    <tr className="border-t border-line">
+                      <td className="px-5 py-8 text-center text-slate-400" colSpan="5">
+                        No scans yet. Use the Chrome extension or POST /predict to populate live analytics.
+                      </td>
+                    </tr>
+                  )}
                   {pageItems.map((scan) => (
                     <tr className="border-t border-line" key={scan.id}>
                       <td className="max-w-xs truncate px-5 py-4 font-medium text-white">{scan.url}</td>

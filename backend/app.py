@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict, deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from time import time
 
 from fastapi import FastAPI, HTTPException, Request, status
@@ -109,4 +109,44 @@ def analytics_summary() -> dict:
             "suspicious": sum(1 for scan in SCAN_HISTORY if scan["risk_level"] == "suspicious"),
             "malicious": sum(1 for scan in SCAN_HISTORY if scan["risk_level"] == "malicious"),
         },
+    }
+
+
+@app.get("/analytics/trends")
+def analytics_trends(days: int = 7) -> dict:
+    safe_days = max(1, min(days, 30))
+    today = datetime.now(timezone.utc).date()
+    start_day = today - timedelta(days=safe_days - 1)
+    buckets = {
+        start_day + timedelta(days=offset): {"safe": 0, "suspicious": 0, "malicious": 0}
+        for offset in range(safe_days)
+    }
+
+    for scan in SCAN_HISTORY:
+        timestamp = scan.get("timestamp")
+        if not timestamp:
+            continue
+
+        try:
+            scan_day = datetime.fromisoformat(timestamp).date()
+        except ValueError:
+            continue
+
+        if scan_day not in buckets:
+            continue
+
+        risk_level = scan.get("risk_level", "safe")
+        if risk_level not in buckets[scan_day]:
+            risk_level = "malicious" if scan.get("prediction") == "phishing" else "safe"
+        buckets[scan_day][risk_level] += 1
+
+    return {
+        "days": [
+            {
+                "day": day.isoformat(),
+                "label": day.strftime("%b %d"),
+                **counts,
+            }
+            for day, counts in buckets.items()
+        ]
     }
