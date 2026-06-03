@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   AlertTriangle,
@@ -26,6 +26,32 @@ import "./styles.css";
 ChartJS.register(ArcElement, CategoryScale, Legend, LinearScale, LineElement, PointElement, Tooltip);
 
 const PAGE_SIZE = 5;
+const API_BASE_URL = "http://127.0.0.1:8000";
+
+function formatScanTime(timestamp) {
+  if (!timestamp) return "Unknown";
+  return new Intl.DateTimeFormat("en-IN", {
+    dateStyle: "medium",
+    timeStyle: "short"
+  }).format(new Date(timestamp));
+}
+
+function scanStatus(scan) {
+  if (scan.risk_level) return scan.risk_level;
+  return scan.prediction === "phishing" ? "malicious" : "safe";
+}
+
+function mapApiScan(scan, index) {
+  const reasons = Array.isArray(scan.reasons) ? scan.reasons : [];
+  return {
+    id: `${scan.timestamp || index}-${scan.url}`,
+    url: scan.url,
+    status: scanStatus(scan),
+    confidence: Math.round(Number(scan.confidence || 0) * 1000) / 10,
+    time: formatScanTime(scan.timestamp),
+    reason: reasons[0] || "No reason provided"
+  };
+}
 
 function StatCard({ icon: Icon, label, value, tone, delta }) {
   return (
@@ -57,20 +83,70 @@ function App() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [page, setPage] = useState(1);
+  const [liveScans, setLiveScans] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [apiStatus, setApiStatus] = useState("connecting");
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadAnalytics() {
+      try {
+        const [recentResponse, summaryResponse] = await Promise.all([
+          fetch(`${API_BASE_URL}/analytics/recent?limit=100`),
+          fetch(`${API_BASE_URL}/analytics/summary`)
+        ]);
+
+        if (!recentResponse.ok || !summaryResponse.ok) {
+          throw new Error("Analytics API is unavailable");
+        }
+
+        const [recentData, summaryData] = await Promise.all([
+          recentResponse.json(),
+          summaryResponse.json()
+        ]);
+
+        if (!active) return;
+        setLiveScans(recentData.map(mapApiScan));
+        setSummary(summaryData);
+        setApiStatus("live");
+      } catch {
+        if (!active) return;
+        setApiStatus("fallback");
+      }
+    }
+
+    loadAnalytics();
+    const intervalId = window.setInterval(loadAnalytics, 5000);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, []);
+
+  const scans = liveScans.length > 0 ? liveScans : mockScans;
 
   const filteredScans = useMemo(() => {
-    return mockScans.filter((scan) => {
+    return scans.filter((scan) => {
       const matchesQuery = scan.url.toLowerCase().includes(query.toLowerCase());
       const matchesFilter = filter === "all" || scan.status === filter;
       return matchesQuery && matchesFilter;
     });
-  }, [query, filter]);
+  }, [query, filter, scans]);
 
   const totalPages = Math.max(1, Math.ceil(filteredScans.length / PAGE_SIZE));
   const pageItems = filteredScans.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const malicious = mockScans.filter((scan) => scan.status === "malicious").length;
-  const safe = mockScans.filter((scan) => scan.status === "safe").length;
-  const suspicious = mockScans.filter((scan) => scan.status === "suspicious").length;
+  const malicious = summary?.risk_distribution?.malicious ?? scans.filter((scan) => scan.status === "malicious").length;
+  const safe = summary?.risk_distribution?.safe ?? scans.filter((scan) => scan.status === "safe").length;
+  const suspicious = summary?.risk_distribution?.suspicious ?? scans.filter((scan) => scan.status === "suspicious").length;
+  const totalScanned = summary?.total_scanned ?? scans.length;
+
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [page, totalPages]);
 
   const lineData = {
     labels: trendData.map((item) => item.day),
@@ -138,14 +214,18 @@ function App() {
             </div>
             <div className="flex items-center gap-3 rounded-lg border border-line bg-panel px-4 py-3">
               <Gauge className="text-mint" size={20} />
-              <span className="text-sm text-slate-300">Backend: mock data ready, API compatible</span>
+              <span className="text-sm text-slate-300">
+                {apiStatus === "live" && "Backend: live analytics connected"}
+                {apiStatus === "connecting" && "Backend: connecting to analytics"}
+                {apiStatus === "fallback" && "Backend: unavailable, showing mock data"}
+              </span>
             </div>
           </div>
         </header>
 
         <div className="mx-auto max-w-7xl space-y-6 px-5 py-6">
           <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <StatCard icon={ShieldCheck} label="Total URLs Scanned" value={mockScans.length.toLocaleString()} tone="bg-emerald-500/15 text-emerald-300" delta="+12.5% this month" />
+            <StatCard icon={ShieldCheck} label="Total URLs Scanned" value={totalScanned.toLocaleString()} tone="bg-emerald-500/15 text-emerald-300" delta={apiStatus === "live" ? "Updated from backend" : "+12.5% this month"} />
             <StatCard icon={ShieldX} label="Phishing Detections" value={malicious} tone="bg-red-500/15 text-red-300" delta="+8.2% this month" />
             <StatCard icon={CheckCircle2} label="Safe URLs" value={safe} tone="bg-sky-500/15 text-sky-300" delta="+15.3% this month" />
             <StatCard icon={AlertTriangle} label="Suspicious URLs" value={suspicious} tone="bg-amber-500/15 text-amber-200" delta="+3.4% this month" />
